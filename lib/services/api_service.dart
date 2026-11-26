@@ -24,7 +24,7 @@ class ApiService {
   // Using the host machine's LAN IP address or localhost
   String get baseUrl {
     if (kIsWeb) {
-      return '${Uri.base.origin}/api/edp';
+      return '${Uri.base.origin}/api';
     }
     return 'https://edp-app-unq5.onrender.com/api';
   }

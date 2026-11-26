@@ -78125,7 +78125,7 @@ $1(a){return B.zr},
 $S:156}
 A.ak5.prototype={
 gbn(){var s=A.a6i()
-return s.gFc(s)+"/api/edp"},
+return s.gFc(s)+"/api"},
 bm(){var s=0,r=A.v(t.H),q=this,p,o,n,m,l
 var $async$bm=A.q(function(a,b){if(a===1)return A.r(b,r)
 for(;;)switch(s){case 0:s=2

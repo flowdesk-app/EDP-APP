@@ -49,31 +49,36 @@ const limiter = rateLimit({
     windowMs: 10 * 60 * 1000,
     message: 'Too many requests from this IP, please try again in 10 minutes!'
 });
-app.use('/api', limiter);
+// API Router
+const apiRouter = express.Router();
+apiRouter.use(limiter);
 
-// Routes
-app.use('/api/auth', require('./routes/auth'));
-app.use('/api/jobs', require('./routes/jobs'));
-app.use('/api/suppliers', require('./routes/suppliers'));
-app.use('/api/item-database', require('./routes/itemDatabase'));
-app.use('/api/companies', require('./routes/companies'));
-app.use('/api/notifications', require('./routes/notifications'));
-app.use('/api/parts', require('./routes/parts'));
-app.use('/api/movements', require('./routes/movements'));
-app.use('/api/dashboard', require('./routes/dashboard'));
-app.use('/api/logistics', require('./routes/logistics'));
-app.use('/api/binbox', require('./routes/binbox'));
-app.use('/api/spare-suppliers', require('./routes/spareSuppliers'));
-app.use('/api/customers', require('./routes/customers'));
-app.use('/api/leads', require('./routes/leads'));
+apiRouter.use('/auth', require('./routes/auth'));
+apiRouter.use('/jobs', require('./routes/jobs'));
+apiRouter.use('/suppliers', require('./routes/suppliers'));
+apiRouter.use('/item-database', require('./routes/itemDatabase'));
+apiRouter.use('/companies', require('./routes/companies'));
+apiRouter.use('/notifications', require('./routes/notifications'));
+apiRouter.use('/parts', require('./routes/parts'));
+apiRouter.use('/movements', require('./routes/movements'));
+apiRouter.use('/dashboard', require('./routes/dashboard'));
+apiRouter.use('/logistics', require('./routes/logistics'));
+apiRouter.use('/binbox', require('./routes/binbox'));
+apiRouter.use('/spare-suppliers', require('./routes/spareSuppliers'));
+apiRouter.use('/customers', require('./routes/customers'));
+apiRouter.use('/leads', require('./routes/leads'));
 
-app.use('/api/master-data', require('./routes/masterData'));
-app.use('/api/spares', require('./routes/spares'));
-app.use('/api/raw-materials', require('./routes/rawMaterialRoutes'));
-app.use('/api/estimates', require('./routes/estimates'));
-app.use('/api/delivery-challans', require('./routes/deliveryChallans'));
-app.use('/api/attendance', require('./routes/attendance'));
-app.use('/api/payroll', require('./routes/payroll'));
+apiRouter.use('/master-data', require('./routes/masterData'));
+apiRouter.use('/spares', require('./routes/spares'));
+apiRouter.use('/raw-materials', require('./routes/rawMaterialRoutes'));
+apiRouter.use('/estimates', require('./routes/estimates'));
+apiRouter.use('/delivery-challans', require('./routes/deliveryChallans'));
+apiRouter.use('/attendance', require('./routes/attendance'));
+apiRouter.use('/payroll', require('./routes/payroll'));
+
+// Mount on both /api and /api/edp for seamless backward and forward compatibility
+app.use('/api', apiRouter);
+app.use('/api/edp', apiRouter);
 
 // Serve static files from the public folder (Flutter Web App)
 app.use(express.static(path.join(__dirname, 'public'), {
