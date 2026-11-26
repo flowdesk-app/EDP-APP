@@ -10,6 +10,56 @@ const getTodayDateStr = () => {
   return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
 };
 
+// Exclusive Diamond Products Factory Geofence Settings
+const EDP_FACTORY_LATITUDE = 13.03219597771693;
+const EDP_FACTORY_LONGITUDE = 80.15540014389221;
+const EDP_FACTORY_RADIUS_METERS = 350.0; // 350m buffer for indoor laptop Wi-Fi/IP location
+
+function calculateDistanceMeters(lat1, lon1, lat2, lon2) {
+  const R = 6371000; // meters
+  const toRad = (x) => (x * Math.PI) / 180;
+  const dLat = toRad(lat2 - lat1);
+  const dLon = toRad(lon2 - lon1);
+  const a =
+    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) *
+    Math.sin(dLon / 2) * Math.sin(dLon / 2);
+  const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  return R * c;
+}
+
+function verifyEdpGeofence(latitude, longitude) {
+  if (latitude === undefined || latitude === null || longitude === undefined || longitude === null) {
+    return {
+      allowed: false,
+      reason: 'Location access required. Please allow browser location permissions to verify terminal presence at Exclusive Diamond Products factory.',
+    };
+  }
+  const lat = Number(latitude);
+  const lon = Number(longitude);
+  if (isNaN(lat) || isNaN(lon)) {
+    return {
+      allowed: false,
+      reason: 'Invalid GPS coordinates received.',
+    };
+  }
+  const distance = calculateDistanceMeters(lat, lon, EDP_FACTORY_LATITUDE, EDP_FACTORY_LONGITUDE);
+  if (distance > EDP_FACTORY_RADIUS_METERS) {
+    const distFormatted = distance >= 1000
+      ? `${(distance / 1000).toFixed(2)} km`
+      : `${Math.round(distance)} m`;
+    return {
+      allowed: false,
+      distance: Math.round(distance),
+      reason: `Location verification failed: Terminal is ${distFormatted} away from Exclusive Diamond Products. Face attendance must be recorded on-site at the EDP factory laptop.`,
+    };
+  }
+  return {
+    allowed: true,
+    distance: Math.round(distance),
+  };
+}
+
 const FACTORY_EMPLOYEES = [
   { empNo: "20004", name: "K.RAMA", designation: "WORKS MANAGER", department: "Production", email: "20004@flowdesk.com" },
   { empNo: "20005", name: "R.RAJESWARI", designation: "ADMIN MANAGER", department: "Admin", email: "20005@flowdesk.com" },
@@ -213,9 +263,19 @@ router.post('/enroll-face', async (req, res) => {
 // POST /api/attendance/scan (Clock-In / Clock-Out)
 router.post('/scan', async (req, res) => {
   try {
-    const { email, scanType = 'auto', scanMethod = 'face_recognition', notes } = req.body;
+    const { email, scanType = 'auto', scanMethod = 'face_recognition', notes, latitude, longitude } = req.body;
     if (!email) {
       return res.status(400).json({ error: 'Employee email is required' });
+    }
+
+    const geoCheck = verifyEdpGeofence(latitude, longitude);
+    if (!geoCheck.allowed) {
+      return res.status(403).json({
+        success: false,
+        locationBlocked: true,
+        error: geoCheck.reason,
+        distanceMeters: geoCheck.distance,
+      });
     }
 
     const user = await User.findOne({ email }).lean();
@@ -258,6 +318,10 @@ router.post('/scan', async (req, res) => {
         date: todayDate,
         clockInTime: now,
         scanMethod,
+        punchLatitude: Number(latitude),
+        punchLongitude: Number(longitude),
+        punchDistanceMeters: geoCheck.distance,
+        locationStatus: 'EDP Factory',
         notes,
       });
       record.calculateShift();
@@ -271,6 +335,10 @@ router.post('/scan', async (req, res) => {
       }
       record.clockOutTime = now;
       record.scanMethod = scanMethod;
+      record.punchLatitude = Number(latitude);
+      record.punchLongitude = Number(longitude);
+      record.punchDistanceMeters = geoCheck.distance;
+      record.locationStatus = 'EDP Factory';
       if (notes) record.notes = notes;
       record.calculateShift();
       await record.save();
@@ -288,13 +356,17 @@ router.post('/scan', async (req, res) => {
           date: todayDate,
           clockInTime: now,
           scanMethod,
+          punchLatitude: Number(latitude),
+          punchLongitude: Number(longitude),
+          punchDistanceMeters: geoCheck.distance,
+          locationStatus: 'EDP Factory',
           notes,
         });
         record.calculateShift();
         await record.save();
         actionTaken = 'in';
       } else if (!record.clockOutTime) {
-        // Enforce at least 1 minute between In and Out scans
+        // Enforce at least 30 seconds between In and Out scans
         const diffSecs = (now.getTime() - new Date(record.clockInTime).getTime()) / 1000;
         if (diffSecs < 30) {
           return res.json({
@@ -306,6 +378,10 @@ router.post('/scan', async (req, res) => {
         }
         record.clockOutTime = now;
         record.scanMethod = scanMethod;
+        record.punchLatitude = Number(latitude);
+        record.punchLongitude = Number(longitude);
+        record.punchDistanceMeters = geoCheck.distance;
+        record.locationStatus = 'EDP Factory';
         if (notes) record.notes = notes;
         record.calculateShift();
         await record.save();
@@ -337,9 +413,19 @@ router.post('/scan', async (req, res) => {
 // POST /api/attendance/verify-camera-frame (Live webcam biometric recognition)
 router.post('/verify-camera-frame', async (req, res) => {
   try {
-    const { image, scanType = 'auto', notes } = req.body;
+    const { image, scanType = 'auto', notes, latitude, longitude } = req.body;
     if (!image) {
       return res.status(400).json({ success: false, error: 'Camera image frame is required' });
+    }
+
+    const geoCheck = verifyEdpGeofence(latitude, longitude);
+    if (!geoCheck.allowed) {
+      return res.status(403).json({
+        success: false,
+        locationBlocked: true,
+        error: geoCheck.reason,
+        distanceMeters: geoCheck.distance,
+      });
     }
 
     // 1. Fetch enrolled employees
@@ -446,6 +532,10 @@ router.post('/verify-camera-frame', async (req, res) => {
             date: todayDate,
             clockInTime: now,
             scanMethod: 'face_recognition',
+            punchLatitude: Number(latitude),
+            punchLongitude: Number(longitude),
+            punchDistanceMeters: geoCheck.distance,
+            locationStatus: 'EDP Factory',
             notes,
           });
           record.calculateShift();
@@ -473,6 +563,10 @@ router.post('/verify-camera-frame', async (req, res) => {
           }
           record.clockOutTime = now;
           record.scanMethod = 'face_recognition';
+          record.punchLatitude = Number(latitude);
+          record.punchLongitude = Number(longitude);
+          record.punchDistanceMeters = geoCheck.distance;
+          record.locationStatus = 'EDP Factory';
           if (notes) record.notes = notes;
           record.calculateShift();
           await record.save();
@@ -490,6 +584,10 @@ router.post('/verify-camera-frame', async (req, res) => {
               date: todayDate,
               clockInTime: now,
               scanMethod: 'face_recognition',
+              punchLatitude: Number(latitude),
+              punchLongitude: Number(longitude),
+              punchDistanceMeters: geoCheck.distance,
+              locationStatus: 'EDP Factory',
               notes,
             });
             record.calculateShift();
@@ -510,6 +608,10 @@ router.post('/verify-camera-frame', async (req, res) => {
             }
             record.clockOutTime = now;
             record.scanMethod = 'face_recognition';
+            record.punchLatitude = Number(latitude);
+            record.punchLongitude = Number(longitude);
+            record.punchDistanceMeters = geoCheck.distance;
+            record.locationStatus = 'EDP Factory';
             if (notes) record.notes = notes;
             record.calculateShift();
             await record.save();

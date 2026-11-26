@@ -14,6 +14,10 @@ class AttendanceModel {
   final String status;
   final String scanMethod;
   final String? notes;
+  final double? punchLatitude;
+  final double? punchLongitude;
+  final double? punchDistanceMeters;
+  final String? locationStatus;
 
   AttendanceModel({
     required this.id,
@@ -31,6 +35,10 @@ class AttendanceModel {
     required this.status,
     required this.scanMethod,
     this.notes,
+    this.punchLatitude,
+    this.punchLongitude,
+    this.punchDistanceMeters,
+    this.locationStatus,
   });
 
   factory AttendanceModel.fromJson(Map<String, dynamic> json) {
@@ -65,6 +73,10 @@ class AttendanceModel {
       status: json['status']?.toString() ?? 'Clocked In',
       scanMethod: json['scanMethod']?.toString() ?? 'face_recognition',
       notes: json['notes']?.toString(),
+      punchLatitude: parseDouble(json['punchLatitude']),
+      punchLongitude: parseDouble(json['punchLongitude']),
+      punchDistanceMeters: parseDouble(json['punchDistanceMeters']),
+      locationStatus: json['locationStatus']?.toString(),
     );
   }
 
@@ -84,6 +96,10 @@ class AttendanceModel {
     'status': status,
     'scanMethod': scanMethod,
     'notes': notes,
+    'punchLatitude': punchLatitude,
+    'punchLongitude': punchLongitude,
+    'punchDistanceMeters': punchDistanceMeters,
+    'locationStatus': locationStatus,
   };
 }
 

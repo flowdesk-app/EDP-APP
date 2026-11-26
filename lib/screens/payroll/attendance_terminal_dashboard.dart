@@ -8,6 +8,7 @@ import '../../widgets/global_logout_button.dart';
 import '../../widgets/payroll_auth_dialog.dart';
 import 'camera_permission_guide_dialog.dart';
 import 'face_enrollment_dialog.dart';
+import 'location_service.dart';
 import 'web_camera_service.dart';
 
 class AttendanceTerminalDashboard extends StatefulWidget {
@@ -22,6 +23,7 @@ class AttendanceTerminalDashboard extends StatefulWidget {
 class _AttendanceTerminalDashboardState extends State<AttendanceTerminalDashboard> {
   final ApiService _api = ApiService();
   final WebCameraService _camera = WebCameraService();
+  final LocationService _locationService = LocationService();
 
   // Mode: in (Shift Entry), out (Shift Exit)
   String _scanMode = 'in';
@@ -31,6 +33,10 @@ class _AttendanceTerminalDashboardState extends State<AttendanceTerminalDashboar
   bool _scanning = false;
   String? _errorMessage;
   String _viewId = '';
+
+  // Geofence State
+  GeofenceResult? _geofenceResult;
+  bool _checkingLocation = false;
 
   // Real-time clock timer
   Timer? _clockTimer;
@@ -52,6 +58,7 @@ class _AttendanceTerminalDashboardState extends State<AttendanceTerminalDashboar
 
     _startClock();
     _loadTerminalData();
+    _checkGeofence();
 
     if (_camera.isSupported) {
       _camera.registerView(_viewId);
@@ -107,8 +114,54 @@ class _AttendanceTerminalDashboardState extends State<AttendanceTerminalDashboar
     }
   }
 
+  Future<void> _checkGeofence() async {
+    if (!mounted) return;
+    setState(() => _checkingLocation = true);
+    try {
+      final res = await _locationService.checkLocation();
+      if (mounted) {
+        setState(() {
+          _geofenceResult = res;
+          _checkingLocation = false;
+        });
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _geofenceResult = GeofenceResult(
+            status: LocationStatus.error,
+            isInside: false,
+            message: 'Location error: $e',
+          );
+          _checkingLocation = false;
+        });
+      }
+    }
+  }
+
   Future<void> _captureAndVerifyCameraFrame({bool forcePicker = false}) async {
     if (_scanning) return;
+
+    // Verify Geofence before scanning
+    if (_geofenceResult == null) {
+      await _checkGeofence();
+    }
+    if (_geofenceResult != null && !_geofenceResult!.isInside) {
+      setState(() {
+        _lastPunchResult = {
+          'success': false,
+          'locationBlocked': true,
+          'error': _geofenceResult!.message.isNotEmpty
+              ? _geofenceResult!.message
+              : 'Attendance rejected: Terminal is outside Exclusive Diamond Products factory boundaries.',
+        };
+      });
+      _overlayDismissTimer?.cancel();
+      _overlayDismissTimer = Timer(const Duration(seconds: 8), () {
+        if (mounted) setState(() => _lastPunchResult = null);
+      });
+      return;
+    }
 
     try {
       String? snapshot;
@@ -155,6 +208,9 @@ class _AttendanceTerminalDashboardState extends State<AttendanceTerminalDashboar
       final res = await _api.verifyCameraFrame(
         imageBase64: snapshot,
         scanType: _scanMode,
+        latitude: _geofenceResult?.latitude,
+        longitude: _geofenceResult?.longitude,
+        accuracy: _geofenceResult?.accuracy,
       );
 
       if (mounted) {
@@ -185,6 +241,28 @@ class _AttendanceTerminalDashboardState extends State<AttendanceTerminalDashboar
 
   Future<void> _processScanForEmployee(String email) async {
     if (_scanning) return;
+
+    // Verify Geofence before scanning
+    if (_geofenceResult == null) {
+      await _checkGeofence();
+    }
+    if (_geofenceResult != null && !_geofenceResult!.isInside) {
+      setState(() {
+        _lastPunchResult = {
+          'success': false,
+          'locationBlocked': true,
+          'error': _geofenceResult!.message.isNotEmpty
+              ? _geofenceResult!.message
+              : 'Attendance rejected: Terminal is outside Exclusive Diamond Products factory boundaries.',
+        };
+      });
+      _overlayDismissTimer?.cancel();
+      _overlayDismissTimer = Timer(const Duration(seconds: 8), () {
+        if (mounted) setState(() => _lastPunchResult = null);
+      });
+      return;
+    }
+
     setState(() {
       _scanning = true;
       _lastPunchResult = null;
@@ -195,6 +273,9 @@ class _AttendanceTerminalDashboardState extends State<AttendanceTerminalDashboar
         email: email,
         scanType: _scanMode,
         scanMethod: 'face_recognition',
+        latitude: _geofenceResult?.latitude,
+        longitude: _geofenceResult?.longitude,
+        accuracy: _geofenceResult?.accuracy,
       );
 
       if (mounted) {
@@ -363,6 +444,8 @@ class _AttendanceTerminalDashboardState extends State<AttendanceTerminalDashboar
                         ],
                       ),
                     ),
+                    const SizedBox(width: 8),
+                    _buildLocationBadge(),
                   ],
                 ),
                 const SizedBox(height: 2),
@@ -405,6 +488,80 @@ class _AttendanceTerminalDashboardState extends State<AttendanceTerminalDashboar
 
           if (widget.showLogout) const GlobalLogoutButton(),
         ],
+      ),
+    );
+  }
+
+  Widget _buildLocationBadge() {
+    Color bg;
+    Color border;
+    Color dot;
+    Color textColor;
+    String label;
+    IconData icon;
+
+    if (_checkingLocation) {
+      bg = const Color(0xFFF1F5F9);
+      border = const Color(0xFFCBD5E1);
+      dot = const Color(0xFF0284C7);
+      textColor = const Color(0xFF0369A1);
+      label = 'CHECKING GPS...';
+      icon = Icons.my_location;
+    } else if (_geofenceResult == null) {
+      bg = const Color(0xFFF1F5F9);
+      border = const Color(0xFFCBD5E1);
+      dot = Colors.grey;
+      textColor = const Color(0xFF64748B);
+      label = 'GPS READY';
+      icon = Icons.location_on_outlined;
+    } else if (_geofenceResult!.isInside) {
+      bg = const Color(0xFFECFDF5);
+      border = const Color(0xFFA7F3D0);
+      dot = const Color(0xFF059669);
+      textColor = const Color(0xFF065F46);
+      label = 'EDP FACTORY VERIFIED (${_geofenceResult!.formattedDistance})';
+      icon = Icons.verified_user_outlined;
+    } else if (_geofenceResult!.status == LocationStatus.permissionDenied) {
+      bg = const Color(0xFFFFFBEB);
+      border = const Color(0xFFFDE68A);
+      dot = const Color(0xFFD97706);
+      textColor = const Color(0xFF92400E);
+      label = 'LOCATION ACCESS REQUIRED';
+      icon = Icons.location_disabled;
+    } else {
+      bg = const Color(0xFFFEF2F2);
+      border = const Color(0xFFFECACA);
+      dot = const Color(0xFFDC2626);
+      textColor = const Color(0xFF991B1B);
+      label = 'OUTSIDE FACTORY (${_geofenceResult!.formattedDistance})';
+      icon = Icons.wrong_location_outlined;
+    }
+
+    return InkWell(
+      onTap: _checkGeofence,
+      borderRadius: BorderRadius.circular(6),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+        decoration: BoxDecoration(
+          color: bg,
+          border: Border.all(color: border, width: 1),
+          borderRadius: BorderRadius.circular(6),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, size: 10, color: dot),
+            const SizedBox(width: 4),
+            Text(
+              label,
+              style: TextStyle(
+                fontSize: 10,
+                fontWeight: FontWeight.w700,
+                color: textColor,
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -537,6 +694,72 @@ class _AttendanceTerminalDashboardState extends State<AttendanceTerminalDashboar
               child: _camera.buildVideoView(_viewId),
             ),
           ),
+
+          // Geofence Out-of-Bounds Warning Banner
+          if (_geofenceResult != null && !_geofenceResult!.isInside)
+            Positioned(
+              top: 16,
+              left: 20,
+              right: 20,
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFB71C1C).withValues(alpha: 0.95),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: Colors.redAccent, width: 1.5),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withValues(alpha: 0.5),
+                      blurRadius: 12,
+                      offset: const Offset(0, 4),
+                    ),
+                  ],
+                ),
+                child: Row(
+                  children: [
+                    const Icon(Icons.location_off, color: Colors.white, size: 28),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Text(
+                            'EDP FACTORY GEOFENCE: OUT OF BOUNDS',
+                            style: TextStyle(
+                              color: Colors.white,
+                              fontWeight: FontWeight.bold,
+                              fontSize: 13,
+                              letterSpacing: 0.5,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            _geofenceResult!.message,
+                            style: const TextStyle(
+                              color: Colors.white70,
+                              fontSize: 11.5,
+                              height: 1.3,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    OutlinedButton.icon(
+                      onPressed: _checkGeofence,
+                      icon: const Icon(Icons.refresh, size: 14, color: Colors.white),
+                      label: const Text('Re-check', style: TextStyle(color: Colors.white, fontSize: 11)),
+                      style: OutlinedButton.styleFrom(
+                        side: const BorderSide(color: Colors.white54),
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                        minimumSize: Size.zero,
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
 
           // Fallback UI when camera permissions are needed
           if (!_cameraActive)

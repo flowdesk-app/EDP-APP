@@ -22,6 +22,10 @@ const attendanceSchema = new mongoose.Schema({
     enum: ['face_recognition', 'manual'],
     default: 'face_recognition',
   },
+  punchLatitude: { type: Number },
+  punchLongitude: { type: Number },
+  punchDistanceMeters: { type: Number },
+  locationStatus: { type: String, default: 'EDP Factory' },
   notes: { type: String },
 }, { timestamps: true });
 

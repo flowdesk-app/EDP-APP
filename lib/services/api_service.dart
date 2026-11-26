@@ -23,7 +23,9 @@ class ApiService {
 
   // Using the host machine's LAN IP address or localhost
   String get baseUrl {
-    // If you run on Android Emulator, change this to http://10.0.2.2:5001/api
+    if (kIsWeb) {
+      return '${Uri.base.origin}/api/edp';
+    }
     return 'https://edp-app-unq5.onrender.com/api';
   }
   String? _token;
@@ -1399,18 +1401,26 @@ class ApiService {
     String scanType = 'auto',
     String scanMethod = 'face_recognition',
     String? notes,
+    double? latitude,
+    double? longitude,
+    double? accuracy,
   }) async {
     await _loadToken();
     try {
+      final body = <String, dynamic>{
+        'email': email,
+        'scanType': scanType,
+        'scanMethod': scanMethod,
+        'notes': notes,
+      };
+      if (latitude != null) body['latitude'] = latitude;
+      if (longitude != null) body['longitude'] = longitude;
+      if (accuracy != null) body['accuracy'] = accuracy;
+
       final res = await http.post(
         Uri.parse('$baseUrl/attendance/scan'),
         headers: _headers,
-        body: jsonEncode({
-          'email': email,
-          'scanType': scanType,
-          'scanMethod': scanMethod,
-          'notes': notes,
-        }),
+        body: jsonEncode(body),
       );
       if (res.statusCode == 200) {
         return jsonDecode(res.body);
@@ -1431,17 +1441,25 @@ class ApiService {
     required String imageBase64,
     String scanType = 'auto',
     String? notes,
+    double? latitude,
+    double? longitude,
+    double? accuracy,
   }) async {
     await _loadToken();
     try {
+      final body = <String, dynamic>{
+        'image': imageBase64,
+        'scanType': scanType,
+        'notes': notes,
+      };
+      if (latitude != null) body['latitude'] = latitude;
+      if (longitude != null) body['longitude'] = longitude;
+      if (accuracy != null) body['accuracy'] = accuracy;
+
       final res = await http.post(
         Uri.parse('$baseUrl/attendance/verify-camera-frame'),
         headers: _headers,
-        body: jsonEncode({
-          'image': imageBase64,
-          'scanType': scanType,
-          'notes': notes,
-        }),
+        body: jsonEncode(body),
       );
       if (res.statusCode == 200) {
         return jsonDecode(res.body);
