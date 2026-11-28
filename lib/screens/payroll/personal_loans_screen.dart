@@ -1,3 +1,4 @@
+import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import '../../models/payroll_model.dart';
@@ -344,6 +345,21 @@ class _PersonalLoansScreenState extends State<PersonalLoansScreen> {
             ),
           ),
           const Spacer(),
+
+          // + Add Staff Loan Button
+          ElevatedButton.icon(
+            onPressed: _showAddLoanDialog,
+            icon: const Icon(Icons.add_circle_outline, size: 16),
+            label: const Text('+ Add Staff Loan'),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: const Color(0xFF4338CA),
+              foregroundColor: Colors.white,
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+              textStyle: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.bold),
+            ),
+          ),
+          const SizedBox(width: 10),
 
           // Print Document 5 Button
           ElevatedButton.icon(
@@ -787,6 +803,47 @@ class _PersonalLoansScreenState extends State<PersonalLoansScreen> {
     }
   }
 
+  static const List<Map<String, String>> _factoryEmployees = [
+    {'empNo': '20004', 'name': 'K.RAMA', 'dept': 'Production'},
+    {'empNo': '20005', 'name': 'R.RAJESWARI', 'dept': 'Admin'},
+    {'empNo': '20008', 'name': 'DILSHATH PEGUM', 'dept': 'Production'},
+    {'empNo': '20011', 'name': 'A.NAGARAJAN', 'dept': 'Marketing'},
+    {'empNo': '20026', 'name': 'C.SUBHALAKSHMI', 'dept': 'Accounts'},
+    {'empNo': '20028', 'name': 'S.CHANDRAMOULI', 'dept': 'Production'},
+    {'empNo': '20029', 'name': 'S.REBEKKA', 'dept': 'Production'},
+    {'empNo': '20034', 'name': 'KAMAKSHI D', 'dept': 'Admin'},
+    {'empNo': '20036', 'name': 'GHOSIA', 'dept': 'Production'},
+    {'empNo': '20041', 'name': 'PITHAM MARNDI', 'dept': 'Production'},
+    {'empNo': '20042', 'name': 'KANTHAROOPI', 'dept': 'Production'},
+    {'empNo': '20043', 'name': 'RAMAMURTHY', 'dept': 'Logistics'},
+    {'empNo': '20045', 'name': 'RENTA', 'dept': 'Production'},
+    {'empNo': '20046', 'name': 'CHANDRAY SOREN', 'dept': 'Production'},
+    {'empNo': '20047', 'name': 'SURAI', 'dept': 'Production'},
+    {'empNo': '20048', 'name': 'MAHESH G', 'dept': 'Admin'},
+  ];
+
+  void _showAddLoanDialog() {
+    showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => _AddStaffLoanDialog(
+        monthKey: _getMonthKey(_selectedMonth),
+        monthDisplay: _selectedMonth,
+        existingLoans: _loanRecords,
+        factoryEmployees: _factoryEmployees,
+        onSuccess: () {
+          _loadData();
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('Staff loan updated successfully! Reflected in Staff Loans and Salary Statement deductions.'),
+              backgroundColor: Color(0xFF059669),
+            ),
+          );
+        },
+      ),
+    );
+  }
+
   static const TextStyle _thStyle = TextStyle(
     fontSize: 11,
     fontWeight: FontWeight.w800,
@@ -800,4 +857,523 @@ class _PersonalLoansScreenState extends State<PersonalLoansScreen> {
     color: Color(0xFF0F172A),
     fontFamily: 'monospace',
   );
+}
+
+class _AddStaffLoanDialog extends StatefulWidget {
+  final String monthKey;
+  final String monthDisplay;
+  final List<PersonalLoanRecord> existingLoans;
+  final List<Map<String, String>> factoryEmployees;
+  final VoidCallback onSuccess;
+
+  const _AddStaffLoanDialog({
+    required this.monthKey,
+    required this.monthDisplay,
+    required this.existingLoans,
+    required this.factoryEmployees,
+    required this.onSuccess,
+  });
+
+  @override
+  State<_AddStaffLoanDialog> createState() => _AddStaffLoanDialogState();
+}
+
+class _AddStaffLoanDialogState extends State<_AddStaffLoanDialog> {
+  final ApiService _api = ApiService();
+  final NumberFormat _fmt = NumberFormat('#,##,##0', 'en_IN');
+
+  late String _selectedEmpNo;
+  final TextEditingController _sanctionedCtrl = TextEditingController();
+  final TextEditingController _deductionCtrl = TextEditingController(text: '1000');
+  final TextEditingController _notesCtrl = TextEditingController(text: 'Monthly salary deduction');
+
+  bool _submitting = false;
+  String? _errorMessage;
+
+  @override
+  void initState() {
+    super.initState();
+    _selectedEmpNo = widget.factoryEmployees.first['empNo']!;
+    _sanctionedCtrl.addListener(() => setState(() {}));
+    _deductionCtrl.addListener(() => setState(() {}));
+  }
+
+  @override
+  void dispose() {
+    _sanctionedCtrl.dispose();
+    _deductionCtrl.dispose();
+    _notesCtrl.dispose();
+    super.dispose();
+  }
+
+  Map<String, String> get _currentEmployee {
+    return widget.factoryEmployees.firstWhere(
+      (e) => e['empNo'] == _selectedEmpNo,
+      orElse: () => widget.factoryEmployees.first,
+    );
+  }
+
+  PersonalLoanRecord? get _existingLoan {
+    for (final l in widget.existingLoans) {
+      if (l.empNo == _selectedEmpNo) return l;
+    }
+    return null;
+  }
+
+  double get _previousBalance {
+    return _existingLoan?.closingBalance ?? _existingLoan?.previousBalance ?? 0.0;
+  }
+
+  double get _sanctionedInput {
+    return double.tryParse(_sanctionedCtrl.text.replaceAll(',', '').trim()) ?? 0.0;
+  }
+
+  double get _deductionInput {
+    return double.tryParse(_deductionCtrl.text.replaceAll(',', '').trim()) ?? 0.0;
+  }
+
+  double get _totalSanctioned {
+    return (_existingLoan?.loanSanctioned ?? 0.0) + _sanctionedInput;
+  }
+
+  double get _newPreviousBalance {
+    return _previousBalance + _sanctionedInput;
+  }
+
+  double get _newClosingBalance {
+    return max(0.0, _newPreviousBalance - _deductionInput);
+  }
+
+  Future<void> _handleSubmit() async {
+    final sanctioned = _sanctionedInput;
+    final deduction = _deductionInput;
+
+    if (sanctioned <= 0) {
+      setState(() => _errorMessage = 'Please enter a valid loan sanctioned amount greater than 0.');
+      return;
+    }
+    if (deduction <= 0) {
+      setState(() => _errorMessage = 'Please enter a monthly deduction amount greater than 0.');
+      return;
+    }
+
+    setState(() {
+      _submitting = true;
+      _errorMessage = null;
+    });
+
+    try {
+      final emp = _currentEmployee;
+      final res = await _api.addOrUpdatePersonalLoan(
+        empNo: emp['empNo']!,
+        employeeName: emp['name']!,
+        department: emp['dept']!,
+        month: widget.monthKey,
+        loanSanctioned: sanctioned,
+        monthlyDeduction: deduction,
+        notes: _notesCtrl.text.trim(),
+      );
+
+      if (mounted) {
+        if (res['success'] == true) {
+          Navigator.of(context).pop();
+          widget.onSuccess();
+        } else {
+          setState(() {
+            _submitting = false;
+            _errorMessage = res['error']?.toString() ?? 'Failed to save staff loan.';
+          });
+        }
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _submitting = false;
+          _errorMessage = e.toString();
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final emp = _currentEmployee;
+    final hasPrev = _previousBalance > 0;
+
+    return Dialog(
+      backgroundColor: Colors.white,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
+      child: Container(
+        width: 580,
+        constraints: const BoxConstraints(maxHeight: 720),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            // Modal Header
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 18),
+              decoration: const BoxDecoration(
+                color: Color(0xFF0F172A),
+                borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
+              ),
+              child: Row(
+                children: [
+                  Container(
+                    width: 36,
+                    height: 36,
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF4338CA),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: const Icon(Icons.request_quote_outlined, color: Colors.white, size: 20),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text(
+                          'Add Staff Personal Loan',
+                          style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 16),
+                        ),
+                        Text(
+                          'Ledger: ${widget.monthDisplay} • Exclusive Diamond Products',
+                          style: const TextStyle(color: Color(0xFF94A3B8), fontSize: 11.5),
+                        ),
+                      ],
+                    ),
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.close, color: Colors.white70, size: 20),
+                    onPressed: () => Navigator.of(context).pop(),
+                  ),
+                ],
+              ),
+            ),
+
+            // Modal Body
+            Flexible(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.all(24),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    // Error Notice
+                    if (_errorMessage != null)
+                      Container(
+                        margin: const EdgeInsets.only(bottom: 16),
+                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFFEF2F2),
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(color: const Color(0xFFFECACA)),
+                        ),
+                        child: Row(
+                          children: [
+                            const Icon(Icons.error_outline, color: Color(0xFFDC2626), size: 18),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                _errorMessage!,
+                                style: const TextStyle(color: Color(0xFF991B1B), fontSize: 12, fontWeight: FontWeight.w600),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+
+                    // Employee Selector
+                    const Text('Select Factory Employee', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 12.5, color: Color(0xFF1E293B))),
+                    const SizedBox(height: 6),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 12),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFF8FAFC),
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(color: const Color(0xFFCBD5E1)),
+                      ),
+                      child: DropdownButtonHideUnderline(
+                        child: DropdownButton<String>(
+                          isExpanded: true,
+                          value: _selectedEmpNo,
+                          items: widget.factoryEmployees.map((e) {
+                            return DropdownMenuItem<String>(
+                              value: e['empNo'],
+                              child: Row(
+                                children: [
+                                  CircleAvatar(
+                                    radius: 12,
+                                    backgroundColor: const Color(0xFF4338CA),
+                                    child: Text(
+                                      e['name']!.isNotEmpty ? e['name']![0] : 'E',
+                                      style: const TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.bold),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 10),
+                                  Text(
+                                    '${e['empNo']}  •  ${e['name']}',
+                                    style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13, color: Color(0xFF0F172A)),
+                                  ),
+                                  const Spacer(),
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                                    decoration: BoxDecoration(
+                                      color: const Color(0xFFEEF2FF),
+                                      borderRadius: BorderRadius.circular(4),
+                                    ),
+                                    child: Text(
+                                      e['dept']!,
+                                      style: const TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: Color(0xFF4338CA)),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            );
+                          }).toList(),
+                          onChanged: (val) {
+                            if (val != null) {
+                              setState(() {
+                                _selectedEmpNo = val;
+                                final ex = _existingLoan;
+                                if (ex != null && ex.monthlyDeduction > 0) {
+                                  _deductionCtrl.text = ex.monthlyDeduction.round().toString();
+                                }
+                              });
+                            }
+                          },
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+
+                    // Existing Loan Status Notice
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                      decoration: BoxDecoration(
+                        color: hasPrev ? const Color(0xFFFFFBEB) : const Color(0xFFF0FDF4),
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(color: hasPrev ? const Color(0xFFFDE68A) : const Color(0xFFBBF7D0)),
+                      ),
+                      child: Row(
+                        children: [
+                          Icon(
+                            hasPrev ? Icons.account_balance_wallet_outlined : Icons.check_circle_outline,
+                            size: 18,
+                            color: hasPrev ? const Color(0xFFD97706) : const Color(0xFF059669),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Text(
+                              hasPrev
+                                  ? 'Active Loan Found: Previous outstanding balance is ₹ ${_fmt.format(_previousBalance)}. Any new sanctioned amount will be added to this previous balance.'
+                                  : 'No existing active loan. This will create a fresh loan account for ${emp['name']}.',
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                                color: hasPrev ? const Color(0xFF92400E) : const Color(0xFF166534),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+
+                    // Loan Sanctioned & Monthly Deduction Inputs
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const Text('New Loan Sanctioned (₹) *', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 12.5, color: Color(0xFF1E293B))),
+                              const SizedBox(height: 6),
+                              TextField(
+                                controller: _sanctionedCtrl,
+                                keyboardType: const TextInputType.numberWithOptions(decimal: false),
+                                decoration: InputDecoration(
+                                  hintText: 'e.g. 50000',
+                                  prefixText: '₹ ',
+                                  prefixStyle: const TextStyle(fontWeight: FontWeight.w700, color: Color(0xFF0F172A)),
+                                  filled: true,
+                                  fillColor: const Color(0xFFF8FAFC),
+                                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(8), borderSide: const BorderSide(color: Color(0xFFCBD5E1))),
+                                  contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: 16),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const Text('Monthly Deduction (₹) *', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 12.5, color: Color(0xFF1E293B))),
+                              const SizedBox(height: 6),
+                              TextField(
+                                controller: _deductionCtrl,
+                                keyboardType: const TextInputType.numberWithOptions(decimal: false),
+                                decoration: InputDecoration(
+                                  hintText: 'e.g. 1000',
+                                  prefixText: '₹ ',
+                                  prefixStyle: const TextStyle(fontWeight: FontWeight.w700, color: Color(0xFF0F172A)),
+                                  filled: true,
+                                  fillColor: const Color(0xFFF8FAFC),
+                                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(8), borderSide: const BorderSide(color: Color(0xFFCBD5E1))),
+                                  contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 14),
+
+                    // Notes / Purpose
+                    const Text('Purpose / Remarks', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 12.5, color: Color(0xFF1E293B))),
+                    const SizedBox(height: 6),
+                    TextField(
+                      controller: _notesCtrl,
+                      decoration: InputDecoration(
+                        hintText: 'e.g. Medical Advance / Personal Assistance',
+                        filled: true,
+                        fillColor: const Color(0xFFF8FAFC),
+                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(8), borderSide: const BorderSide(color: Color(0xFFCBD5E1))),
+                        contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                      ),
+                    ),
+                    const SizedBox(height: 18),
+
+                    // Live Real-Time Ledger Preview
+                    Container(
+                      padding: const EdgeInsets.all(16),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFF8FAFC),
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: const Color(0xFFE2E8F0)),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          const Row(
+                            children: [
+                              Icon(Icons.calculate_outlined, size: 16, color: Color(0xFF4338CA)),
+                              SizedBox(width: 6),
+                              Text('LEDGER AUDIT PREVIEW (IMMEDIATE STATEMENT SYNC)', style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w800, color: Color(0xFF4338CA), letterSpacing: 0.5)),
+                            ],
+                          ),
+                          const Divider(height: 16, color: Color(0xFFE2E8F0)),
+                          _previewRow('Carried Previous Balance:', '₹ ${_fmt.format(_previousBalance)}'),
+                          _previewRow('+ Additional Sanctioned:', '₹ ${_fmt.format(_sanctionedInput)}', highlightColor: const Color(0xFF2563EB)),
+                          _previewRow('= Total Sanctioned Ledger:', '₹ ${_fmt.format(_totalSanctioned)}', isBold: true),
+                          _previewRow('- Monthly Salary Deduction:', '₹ ${_fmt.format(_deductionInput)}', highlightColor: const Color(0xFFDC2626)),
+                          const Divider(height: 12, color: Color(0xFFE2E8F0)),
+                          _previewRow(
+                            'Resulting Closing Balance:',
+                            '₹ ${_fmt.format(_newClosingBalance)}',
+                            isBold: true,
+                            highlightColor: const Color(0xFF059669),
+                          ),
+                          const SizedBox(height: 6),
+                          Container(
+                            padding: const EdgeInsets.all(8),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFEEF2FF),
+                              borderRadius: BorderRadius.circular(6),
+                            ),
+                            child: Row(
+                              children: [
+                                const Icon(Icons.info_outline, size: 14, color: Color(0xFF4338CA)),
+                                const SizedBox(width: 6),
+                                Expanded(
+                                  child: Text(
+                                    '₹ ${_fmt.format(_deductionInput)} will automatically reflect as Loan Deduction in the 24-Column Salary Statement for ${widget.monthDisplay}.',
+                                    style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: Color(0xFF3730A3)),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+
+            // Modal Footer Actions
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
+              decoration: BoxDecoration(
+                border: Border(top: BorderSide(color: Colors.grey.shade200)),
+                color: const Color(0xFFF8FAFC),
+                borderRadius: const BorderRadius.vertical(bottom: Radius.circular(16)),
+              ),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.end,
+                children: [
+                  OutlinedButton(
+                    onPressed: _submitting ? null : () => Navigator.of(context).pop(),
+                    style: OutlinedButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                    ),
+                    child: const Text('Cancel', style: TextStyle(color: Color(0xFF64748B), fontWeight: FontWeight.bold)),
+                  ),
+                  const SizedBox(width: 12),
+                  ElevatedButton.icon(
+                    onPressed: _submitting ? null : _handleSubmit,
+                    icon: _submitting
+                        ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                        : const Icon(Icons.check, size: 16),
+                    label: Text(_submitting ? 'Saving...' : 'Sanction & Add Loan'),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: const Color(0xFF4338CA),
+                      foregroundColor: Colors.white,
+                      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                      textStyle: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _previewRow(String label, String value, {bool isBold = false, Color? highlightColor}) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 3),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          Text(
+            label,
+            style: TextStyle(
+              fontSize: 12,
+              fontWeight: isBold ? FontWeight.w700 : FontWeight.w500,
+              color: const Color(0xFF475569),
+            ),
+          ),
+          Text(
+            value,
+            style: TextStyle(
+              fontSize: 12.5,
+              fontWeight: isBold ? FontWeight.w900 : FontWeight.w700,
+              color: highlightColor ?? const Color(0xFF0F172A),
+              fontFamily: 'monospace',
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }

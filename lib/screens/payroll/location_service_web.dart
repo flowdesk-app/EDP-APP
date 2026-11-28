@@ -64,25 +64,37 @@ class LocationService {
       lastResult = res;
       completer.complete(res);
     }).catchError((err) {
-      final errStr = err.toString().toLowerCase();
-      LocationStatus status = LocationStatus.error;
-      String message = 'Failed to get location: $err';
+      int? code;
+      String? jsMessage;
+      try {
+        code = (err as dynamic).code as int?;
+        jsMessage = (err as dynamic).message as String?;
+      } catch (_) {}
 
-      if (errStr.contains('denied') ||
-          errStr.contains('permission') ||
-          errStr.contains('1')) {
+      final errStr = '$err ${jsMessage ?? ''}'.toLowerCase();
+      LocationStatus status = LocationStatus.error;
+      String message = 'Location access is required to verify the EDP factory terminal.';
+
+      if (code == 1 ||
+          errStr.contains('denied') ||
+          errStr.contains('permission')) {
         status = LocationStatus.permissionDenied;
         message =
-            'Location access is required to verify the EDP factory terminal.\nPlease allow location permission in your browser address bar.';
-      } else if (errStr.contains('timeout') || errStr.contains('3')) {
+            'Location access is required to mark attendance at the EDP factory.\nPlease allow location permission in your browser address bar.';
+      } else if (code == 3 || errStr.contains('timeout')) {
         status = LocationStatus.error;
         message =
-            'Location request timed out. Please ensure Wi-Fi/Location is enabled.';
+            'Location request timed out. Please ensure Wi-Fi/Location is enabled on this computer.';
+      } else if (code == 2 || errStr.contains('unavailable')) {
+        status = LocationStatus.error;
+        message =
+            'Location services unavailable. Please check system location settings.';
       }
 
       final res = GeofenceResult(
         status: status,
         isInside: false,
+        distanceMeters: null,
         message: message,
       );
       lastResult = res;

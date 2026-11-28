@@ -19,7 +19,7 @@ class GeofenceResult {
   final double? latitude;
   final double? longitude;
   final double? accuracy;
-  final double distanceMeters;
+  final double? distanceMeters;
   final String message;
 
   const GeofenceResult({
@@ -28,15 +28,16 @@ class GeofenceResult {
     this.latitude,
     this.longitude,
     this.accuracy,
-    this.distanceMeters = 0.0,
+    this.distanceMeters,
     required this.message,
   });
 
   String get formattedDistance {
-    if (distanceMeters < 1000) {
-      return '${distanceMeters.round()} m';
+    if (distanceMeters == null) return '';
+    if (distanceMeters! < 1000) {
+      return '${distanceMeters!.round()} m';
     } else {
-      return '${(distanceMeters / 1000).toStringAsFixed(1)} km';
+      return '${(distanceMeters! / 1000).toStringAsFixed(1)} km';
     }
   }
 }

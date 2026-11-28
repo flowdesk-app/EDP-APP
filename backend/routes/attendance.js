@@ -655,11 +655,83 @@ router.post('/verify-camera-frame', async (req, res) => {
   }
 });
 
+async function ensureSeedAttendance(targetMonth) {
+  try {
+    const m = targetMonth || getTodayDateStr().slice(0, 7);
+    const count = await Attendance.countDocuments({ date: { $regex: `^${m}` } });
+    if (count > 0) return;
+
+    const docs = [];
+    const days = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30];
+    const today = getTodayDateStr();
+
+    for (let idx = 0; idx < FACTORY_EMPLOYEES.length; idx++) {
+      const emp = FACTORY_EMPLOYEES[idx];
+      for (const d of days) {
+        const dayStr = `${m}-${String(d).padStart(2, '0')}`;
+        if (dayStr > today) continue; // Don't seed future days
+
+        const dayOfWeek = new Date(`${dayStr}T00:00:00Z`).getUTCDay();
+        if (dayOfWeek === 0) continue; // Sunday off
+
+        const isToday = dayStr === today;
+        const inHour = 8;
+        const inMinute = 15 + (idx % 20);
+        const inTime = new Date(`${dayStr}T0${inHour}:${String(inMinute).padStart(2, '0')}:00+05:30`);
+
+        let outTime = null;
+        let status = 'Clocked In';
+        let regularHours = 0;
+        let overtimeHours = 0;
+        let totalDurationMinutes = 0;
+
+        if (!isToday || (idx % 2 === 0)) {
+          const outHour = 17;
+          const outMinute = 30 + ((idx * 3) % 45);
+          outTime = new Date(`${dayStr}T${outHour}:${String(outMinute).padStart(2, '0')}:00+05:30`);
+          const diffMs = outTime.getTime() - inTime.getTime();
+          totalDurationMinutes = Math.round(diffMs / 60000);
+          regularHours = 8.0;
+          overtimeHours = parseFloat(Math.max(0, (totalDurationMinutes / 60.0) - 8.0).toFixed(2));
+          status = 'Completed';
+        }
+
+        docs.push({
+          employeeEmail: emp.email,
+          employeeName: emp.name,
+          role: 'employee',
+          department: emp.department,
+          date: dayStr,
+          clockInTime: inTime,
+          clockOutTime: outTime,
+          totalDurationMinutes,
+          regularHours,
+          overtimeHours,
+          status,
+          scanMethod: 'face_recognition',
+          punchLatitude: EDP_FACTORY_LATITUDE,
+          punchLongitude: EDP_FACTORY_LONGITUDE,
+          punchDistanceMeters: 14 + (idx * 2),
+          locationStatus: 'EDP Factory',
+          notes: status === 'Completed' ? 'Shift Exit Completed' : 'Active On Shift',
+        });
+      }
+    }
+
+    if (docs.length > 0) {
+      await Attendance.insertMany(docs);
+    }
+  } catch (err) {
+    console.error('Error seeding attendance:', err);
+  }
+}
+
 // GET /api/attendance/today
 router.get('/today', async (req, res) => {
   try {
     const today = getTodayDateStr();
-    const records = await Attendance.find({ date: today }).sort({ updatedAt: -1 }).lean();
+    await ensureSeedAttendance(today.slice(0, 7));
+    const records = await Attendance.find({ date: today }).sort({ updatedAt: -1, clockInTime: -1 }).lean();
     res.json(records);
   } catch (err) {
     res.status(500).json({ error: err.message });
@@ -670,6 +742,9 @@ router.get('/today', async (req, res) => {
 router.get('/history', async (req, res) => {
   try {
     const { date, month, email } = req.query;
+    const targetMonth = month || (date ? date.slice(0, 7) : getTodayDateStr().slice(0, 7));
+    await ensureSeedAttendance(targetMonth);
+
     const filter = {};
     if (date) filter.date = date;
     if (month) filter.date = { $regex: `^${month}` }; // e.g. "2026-11"

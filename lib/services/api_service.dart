@@ -1622,7 +1622,7 @@ class ApiService {
     return [];
   }
 
-  Future<List<PersonalLoanRecord>> getPersonalLoans({String month = '2026-09'}) async {
+  Future<List<PersonalLoanRecord>> getPersonalLoans({String month = '2026-11'}) async {
     await _loadToken();
     try {
       final uri = Uri.parse('$baseUrl/payroll/loans').replace(queryParameters: {'month': month});
@@ -1636,6 +1636,40 @@ class ApiService {
       debugPrint('Error fetching personal loans: $e');
     }
     return [];
+  }
+
+  Future<Map<String, dynamic>> addOrUpdatePersonalLoan({
+    required String empNo,
+    required String employeeName,
+    required String department,
+    required String month,
+    required double loanSanctioned,
+    required double monthlyDeduction,
+    String? notes,
+  }) async {
+    await _loadToken();
+    try {
+      final res = await http.post(
+        Uri.parse('$baseUrl/payroll/loans'),
+        headers: _headers,
+        body: jsonEncode({
+          'empNo': empNo,
+          'employeeName': employeeName,
+          'department': department,
+          'month': month,
+          'loanSanctioned': loanSanctioned,
+          'monthlyDeduction': monthlyDeduction,
+          'notes': notes,
+        }),
+      );
+      if (res.statusCode == 200) {
+        return jsonDecode(res.body);
+      }
+      return {'success': false, 'error': 'Server error: ${res.statusCode}'};
+    } catch (e) {
+      debugPrint('Error adding personal loan: $e');
+      return {'success': false, 'error': e.toString()};
+    }
   }
 
   Future<PayrollSummary?> getPayrollSummary({String month = '2026-09'}) async {

@@ -26,9 +26,9 @@ import '../../widgets/estimate_auth_dialog.dart';
 import '../../widgets/payroll_auth_dialog.dart';
 import '../payroll/attendance_terminal_dashboard.dart';
 import '../payroll/executive_overview_screen.dart';
+import '../payroll/live_punches_screen.dart';
 import '../payroll/salary_statement_screen.dart';
 import '../payroll/payslips_screen.dart';
-import '../payroll/bank_transfers_screen.dart';
 import '../payroll/leave_register_screen.dart';
 import '../payroll/personal_loans_screen.dart';
 import '../payroll/biometric_registry_screen.dart';
@@ -159,9 +159,9 @@ class _MainLayoutState extends State<MainLayout> {
       _screens = [
         const AttendanceTerminalDashboard(), // 0. Live Attendance & Face Terminal (In Payroll Section)
         const ExecutiveOverviewScreen(), // 1. Executive Overview & KPIs
-        const SalaryStatementScreen(), // 2. Salary Statement (24 Col)
-        const PaySlipsScreen(), // 3. Employee Pay Slips
-        const BankTransfersScreen(), // 4. Online Bank Transfers
+        const LivePunchesScreen(), // 2. Live Biometric Punches Feed (Under Overview)
+        const SalaryStatementScreen(), // 3. Salary Statement (24 Col)
+        const PaySlipsScreen(), // 4. Employee Pay Slips
         const LeaveRegisterScreen(), // 5. Leave & Attendance Register
         const PersonalLoansScreen(), // 6. Staff Personal Loans
         const BiometricRegistryScreen(), // 7. Staff Biometric Registry
@@ -178,6 +178,11 @@ class _MainLayoutState extends State<MainLayout> {
           label: Text('Overview'),
         ),
         const NavigationRailDestination(
+          icon: Icon(Icons.fingerprint_outlined),
+          selectedIcon: Icon(Icons.fingerprint),
+          label: Text('Live Punches'),
+        ),
+        const NavigationRailDestination(
           icon: Icon(Icons.table_chart_outlined),
           selectedIcon: Icon(Icons.table_chart),
           label: Text('Statement'),
@@ -186,11 +191,6 @@ class _MainLayoutState extends State<MainLayout> {
           icon: Icon(Icons.receipt_long_outlined),
           selectedIcon: Icon(Icons.receipt_long),
           label: Text('Pay Slips'),
-        ),
-        const NavigationRailDestination(
-          icon: Icon(Icons.account_balance_outlined),
-          selectedIcon: Icon(Icons.account_balance),
-          label: Text('Bank Transfer'),
         ),
         const NavigationRailDestination(
           icon: Icon(Icons.beach_access_outlined),

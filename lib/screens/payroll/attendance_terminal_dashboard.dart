@@ -147,13 +147,19 @@ class _AttendanceTerminalDashboardState extends State<AttendanceTerminalDashboar
       await _checkGeofence();
     }
     if (_geofenceResult != null && !_geofenceResult!.isInside) {
+      final String blockedMsg;
+      if (_geofenceResult!.status == LocationStatus.permissionDenied) {
+        blockedMsg = 'Attendance Blocked: Browser location access is required to verify the EDP factory terminal. Please allow location in your browser address bar.';
+      } else if (_geofenceResult!.distanceMeters != null) {
+        blockedMsg = 'Attendance Blocked: Terminal is outside EDP Factory (${_geofenceResult!.formattedDistance} away). Punching attendance is strictly permitted only inside the Porur, Chennai plant.';
+      } else {
+        blockedMsg = _geofenceResult!.message.isNotEmpty ? _geofenceResult!.message : 'Attendance Blocked: Location verification failed.';
+      }
       setState(() {
         _lastPunchResult = {
           'success': false,
           'locationBlocked': true,
-          'error': _geofenceResult!.message.isNotEmpty
-              ? _geofenceResult!.message
-              : 'Attendance rejected: Terminal is outside Exclusive Diamond Products factory boundaries.',
+          'error': blockedMsg,
         };
       });
       _overlayDismissTimer?.cancel();
@@ -247,13 +253,19 @@ class _AttendanceTerminalDashboardState extends State<AttendanceTerminalDashboar
       await _checkGeofence();
     }
     if (_geofenceResult != null && !_geofenceResult!.isInside) {
+      final String blockedMsg;
+      if (_geofenceResult!.status == LocationStatus.permissionDenied) {
+        blockedMsg = 'Attendance Blocked: Browser location access is required to verify the EDP factory terminal. Please allow location in your browser address bar.';
+      } else if (_geofenceResult!.distanceMeters != null) {
+        blockedMsg = 'Attendance Blocked: Terminal is outside EDP Factory (${_geofenceResult!.formattedDistance} away). Punching attendance is strictly permitted only inside the Porur, Chennai plant.';
+      } else {
+        blockedMsg = _geofenceResult!.message.isNotEmpty ? _geofenceResult!.message : 'Attendance Blocked: Location verification failed.';
+      }
       setState(() {
         _lastPunchResult = {
           'success': false,
           'locationBlocked': true,
-          'error': _geofenceResult!.message.isNotEmpty
-              ? _geofenceResult!.message
-              : 'Attendance rejected: Terminal is outside Exclusive Diamond Products factory boundaries.',
+          'error': blockedMsg,
         };
       });
       _overlayDismissTimer?.cancel();
@@ -519,22 +531,30 @@ class _AttendanceTerminalDashboardState extends State<AttendanceTerminalDashboar
       border = const Color(0xFFA7F3D0);
       dot = const Color(0xFF059669);
       textColor = const Color(0xFF065F46);
-      label = 'EDP FACTORY VERIFIED (${_geofenceResult!.formattedDistance})';
+      final distStr = _geofenceResult!.formattedDistance;
+      label = distStr.isNotEmpty ? 'EDP FACTORY VERIFIED ($distStr)' : 'EDP FACTORY VERIFIED';
       icon = Icons.verified_user_outlined;
     } else if (_geofenceResult!.status == LocationStatus.permissionDenied) {
       bg = const Color(0xFFFFFBEB);
       border = const Color(0xFFFDE68A);
       dot = const Color(0xFFD97706);
       textColor = const Color(0xFF92400E);
-      label = 'LOCATION ACCESS REQUIRED';
+      label = 'LOCATION PERMISSION REQUIRED';
       icon = Icons.location_disabled;
-    } else {
+    } else if (_geofenceResult!.distanceMeters != null) {
       bg = const Color(0xFFFEF2F2);
       border = const Color(0xFFFECACA);
       dot = const Color(0xFFDC2626);
       textColor = const Color(0xFF991B1B);
       label = 'OUTSIDE FACTORY (${_geofenceResult!.formattedDistance})';
       icon = Icons.wrong_location_outlined;
+    } else {
+      bg = const Color(0xFFF8FAFC);
+      border = const Color(0xFFE2E8F0);
+      dot = const Color(0xFF64748B);
+      textColor = const Color(0xFF475569);
+      label = 'GPS PENDING (CLICK TO VERIFY)';
+      icon = Icons.location_searching;
     }
 
     return InkWell(
@@ -695,71 +715,6 @@ class _AttendanceTerminalDashboardState extends State<AttendanceTerminalDashboar
             ),
           ),
 
-          // Geofence Out-of-Bounds Warning Banner
-          if (_geofenceResult != null && !_geofenceResult!.isInside)
-            Positioned(
-              top: 16,
-              left: 20,
-              right: 20,
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFB71C1C).withValues(alpha: 0.95),
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: Colors.redAccent, width: 1.5),
-                  boxShadow: [
-                    BoxShadow(
-                      color: Colors.black.withValues(alpha: 0.5),
-                      blurRadius: 12,
-                      offset: const Offset(0, 4),
-                    ),
-                  ],
-                ),
-                child: Row(
-                  children: [
-                    const Icon(Icons.location_off, color: Colors.white, size: 28),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          const Text(
-                            'EDP FACTORY GEOFENCE: OUT OF BOUNDS',
-                            style: TextStyle(
-                              color: Colors.white,
-                              fontWeight: FontWeight.bold,
-                              fontSize: 13,
-                              letterSpacing: 0.5,
-                            ),
-                          ),
-                          const SizedBox(height: 2),
-                          Text(
-                            _geofenceResult!.message,
-                            style: const TextStyle(
-                              color: Colors.white70,
-                              fontSize: 11.5,
-                              height: 1.3,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    OutlinedButton.icon(
-                      onPressed: _checkGeofence,
-                      icon: const Icon(Icons.refresh, size: 14, color: Colors.white),
-                      label: const Text('Re-check', style: TextStyle(color: Colors.white, fontSize: 11)),
-                      style: OutlinedButton.styleFrom(
-                        side: const BorderSide(color: Colors.white54),
-                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                        minimumSize: Size.zero,
-                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
 
           // Fallback UI when camera permissions are needed
           if (!_cameraActive)

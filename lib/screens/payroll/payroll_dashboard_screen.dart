@@ -3,7 +3,7 @@ import '../../models/user_model.dart';
 import '../../services/api_service.dart';
 import '../../widgets/payroll_auth_dialog.dart';
 import 'attendance_terminal_dashboard.dart';
-import 'bank_transfers_screen.dart';
+import 'live_punches_screen.dart';
 import 'biometric_registry_screen.dart';
 import 'executive_overview_screen.dart';
 import 'leave_register_screen.dart';
@@ -47,13 +47,13 @@ class _PayrollDashboardScreenState extends State<PayrollDashboardScreen> {
     final screens = [
       const AttendanceTerminalDashboard(),
       const ExecutiveOverviewScreen(),
+      const LivePunchesScreen(),
       SalaryStatementScreen(
         onSelectPayslip: (emp) {
-          setState(() => _selectedIndex = 3);
+          setState(() => _selectedIndex = 4);
         },
       ),
       const PaySlipsScreen(),
-      const BankTransfersScreen(),
       const LeaveRegisterScreen(),
       const PersonalLoansScreen(),
       const BiometricRegistryScreen(),
@@ -64,9 +64,9 @@ class _PayrollDashboardScreenState extends State<PayrollDashboardScreen> {
       final titles = [
         'Attendance Terminal',
         'Executive Overview',
+        'Live Punches',
         'Salary Statement',
         'Employee Pay Slips',
-        'Bank Transfers',
         'Leave Register',
         'Staff Personal Loans',
         'Staff Biometrics',
@@ -97,9 +97,9 @@ class _PayrollDashboardScreenState extends State<PayrollDashboardScreen> {
     final items = [
       {'title': 'Attendance Terminal', 'icon': Icons.co_present_outlined, 'selectedIcon': Icons.co_present, 'badge': 'LIVE'},
       {'title': 'Executive Overview', 'icon': Icons.insights_outlined, 'selectedIcon': Icons.insights, 'badge': null},
+      {'title': 'Live Punches', 'icon': Icons.fingerprint_outlined, 'selectedIcon': Icons.fingerprint, 'badge': 'FEED'},
       {'title': 'Salary Statement', 'icon': Icons.table_chart_outlined, 'selectedIcon': Icons.table_chart, 'badge': '24 Col'},
       {'title': 'Employee Pay Slips', 'icon': Icons.receipt_long_outlined, 'selectedIcon': Icons.receipt_long, 'badge': 'PDF'},
-      {'title': 'Bank Transfers', 'icon': Icons.account_balance_outlined, 'selectedIcon': Icons.account_balance, 'badge': null},
       {'title': 'Leave Register', 'icon': Icons.beach_access_outlined, 'selectedIcon': Icons.beach_access, 'badge': 'LOP'},
       {'title': 'Staff Personal Loans', 'icon': Icons.request_quote_outlined, 'selectedIcon': Icons.request_quote, 'badge': null},
       {'title': 'Staff Biometrics', 'icon': Icons.badge_outlined, 'selectedIcon': Icons.badge, 'badge': null},

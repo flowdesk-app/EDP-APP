@@ -543,7 +543,19 @@ router.get('/leaves', async (req, res) => {
 router.get('/loans', async (req, res) => {
   try {
     const month = req.query.month || '2026-11';
-    const records = getLoansForMonth(month);
+    await ensureSeedData(month);
+
+    let records = await PersonalLoan.find({ month }).sort({ empNo: 1 }).lean();
+    if (records.length === 0) {
+      const generated = getLoansForMonth(month);
+      const docs = generated.map(g => ({ ...g, month }));
+      try {
+        await PersonalLoan.insertMany(docs);
+        records = await PersonalLoan.find({ month }).sort({ empNo: 1 }).lean();
+      } catch (_) {
+        records = generated;
+      }
+    }
 
     const totals = {
       loanSanctioned: records.reduce((s, r) => s + (r.loanSanctioned || 0), 0),
@@ -570,6 +582,96 @@ router.get('/loans', async (req, res) => {
   } catch (err) {
     console.error('Error fetching loan register:', err);
     res.status(500).json({ success: false, message: err.message });
+  }
+});
+
+// POST /api/payroll/loans (Add or augment staff personal loan)
+router.post('/loans', async (req, res) => {
+  try {
+    const {
+      empNo,
+      employeeName,
+      department = 'Production',
+      month = '2026-11',
+      loanSanctioned,
+      monthlyDeduction,
+      notes = 'Monthly salary deduction'
+    } = req.body;
+
+    if (!empNo || !loanSanctioned) {
+      return res.status(400).json({ success: false, error: 'empNo and loanSanctioned are required' });
+    }
+
+    await ensureSeedData(month);
+
+    // Ensure baseline loans exist in DB for this month
+    const count = await PersonalLoan.countDocuments({ month });
+    if (count === 0) {
+      const generated = getLoansForMonth(month);
+      const docs = generated.map(g => ({ ...g, month }));
+      try { await PersonalLoan.insertMany(docs); } catch (_) {}
+    }
+
+    const sanctionedAmt = Math.round(Number(loanSanctioned));
+    const deductionAmt = Math.round(Number(monthlyDeduction || 0));
+
+    // Check if employee has an existing loan in this month
+    let loan = await PersonalLoan.findOne({ empNo, month });
+    if (loan) {
+      // Add up to existing loan
+      loan.loanSanctioned += sanctionedAmt;
+      loan.previousBalance += sanctionedAmt;
+      if (deductionAmt > 0) {
+        loan.monthlyDeduction = deductionAmt;
+      }
+      loan.closingBalance = Math.max(0, loan.previousBalance - loan.monthlyDeduction);
+      loan.status = loan.closingBalance > 0 ? 'Active' : 'Completed';
+      if (notes) loan.notes = notes;
+      await loan.save();
+    } else {
+      const resolvedName = employeeName || FACTORY_EMPLOYEES.find(e => e.empNo === empNo)?.name || `Employee ${empNo}`;
+      const resolvedDept = department || FACTORY_EMPLOYEES.find(e => e.empNo === empNo)?.department || 'Production';
+
+      // Check if employee had any loan in previous months
+      const prevLoan = await PersonalLoan.findOne({ empNo }).sort({ month: -1 });
+      const carriedBalance = prevLoan ? (prevLoan.closingBalance || 0) : 0;
+      const prevBal = carriedBalance + sanctionedAmt;
+      const closingBal = Math.max(0, prevBal - deductionAmt);
+
+      loan = new PersonalLoan({
+        empNo,
+        employeeName: resolvedName,
+        department: resolvedDept,
+        month,
+        loanSanctioned: sanctionedAmt,
+        previousBalance: prevBal,
+        monthlyDeduction: deductionAmt,
+        closingBalance: closingBal,
+        status: closingBal > 0 ? 'Active' : 'Completed',
+        notes,
+      });
+      await loan.save();
+    }
+
+    // Reflect in Salary Statement (Payroll document)
+    let payroll = await Payroll.findOne({ empNo, month });
+    if (payroll) {
+      payroll.deductions = payroll.deductions || {};
+      payroll.deductions.loanDeduction = loan.monthlyDeduction;
+      const d = payroll.deductions;
+      d.totalDeductions = (d.pf || 0) + (d.esi || 0) + (d.professionalTax || 0) + (d.tds || 0) + (d.lopAmount || 0) + (d.loanDeduction || 0) + (d.canteenDeduction || 0) + (d.otherDeductions || 0);
+      payroll.netSalary = Math.max(0, (payroll.earnings?.grossSalary || 0) - d.totalDeductions);
+      await payroll.save();
+    }
+
+    res.json({
+      success: true,
+      message: `Staff loan updated successfully for ${loan.employeeName}`,
+      loan,
+    });
+  } catch (err) {
+    console.error('Error adding staff loan:', err);
+    res.status(500).json({ success: false, error: err.message });
   }
 });
 
