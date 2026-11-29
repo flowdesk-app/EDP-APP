@@ -1672,6 +1672,38 @@ class ApiService {
     }
   }
 
+  Future<Map<String, dynamic>> settleOrAdjustPersonalLoan({
+    required String empNo,
+    required String month,
+    double settlementAmount = 0.0,
+    double? newMonthlyDeduction,
+    bool isFullyClosed = false,
+    String? notes,
+  }) async {
+    await _loadToken();
+    try {
+      final res = await http.post(
+        Uri.parse('$baseUrl/payroll/loans/settle'),
+        headers: _headers,
+        body: jsonEncode({
+          'empNo': empNo,
+          'month': month,
+          'settlementAmount': settlementAmount,
+          'newMonthlyDeduction': newMonthlyDeduction,
+          'isFullyClosed': isFullyClosed,
+          'notes': notes,
+        }),
+      );
+      if (res.statusCode == 200) {
+        return jsonDecode(res.body);
+      }
+      return {'success': false, 'error': 'Server error: ${res.statusCode}'};
+    } catch (e) {
+      debugPrint('Error settling personal loan: $e');
+      return {'success': false, 'error': e.toString()};
+    }
+  }
+
   Future<PayrollSummary?> getPayrollSummary({String month = '2026-09'}) async {
     await _loadToken();
     try {

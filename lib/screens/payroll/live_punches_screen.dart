@@ -808,28 +808,32 @@ class _LivePunchesScreenState extends State<LivePunchesScreen> {
           ),
           const Divider(height: 1, color: Color(0xFFE2E8F0)),
 
-          // Scrollable Table
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: DataTable(
-              headingRowColor: WidgetStateProperty.all(const Color(0xFFF1F5F9)),
-              horizontalMargin: 20,
-              columnSpacing: 24,
-              dataRowMinHeight: 52,
-              dataRowMaxHeight: 52,
-              columns: const [
-                DataColumn(label: Text('#', style: _thStyle)),
-                DataColumn(label: Text('DATE', style: _thStyle)),
-                DataColumn(label: Text('EMP CODE', style: _thStyle)),
-                DataColumn(label: Text('NAME OF EMPLOYEE', style: _thStyle)),
-                DataColumn(label: Text('DEPARTMENT', style: _thStyle)),
-                DataColumn(label: Text('SHIFT IN-TIME', style: _thStyle)),
-                DataColumn(label: Text('SHIFT OUT-TIME', style: _thStyle)),
-                DataColumn(label: Text('DURATION', style: _thStyle)),
-                DataColumn(label: Text('OVERTIME', style: _thStyle)),
-                DataColumn(label: Text('STATUS', style: _thStyle)),
-                DataColumn(label: Text('TERMINAL / LOCATION', style: _thStyle)),
-              ],
+          // Scrollable Table (Fills full width with no right-side gap)
+          LayoutBuilder(
+            builder: (context, constraints) {
+              return SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(minWidth: constraints.maxWidth),
+                  child: DataTable(
+                    headingRowColor: WidgetStateProperty.all(const Color(0xFFF1F5F9)),
+                    horizontalMargin: 24,
+                    columnSpacing: 28,
+                    dataRowMinHeight: 54,
+                    dataRowMaxHeight: 54,
+                    columns: const [
+                      DataColumn(label: Text('#', style: _thStyle)),
+                      DataColumn(label: Text('DATE', style: _thStyle)),
+                      DataColumn(label: Text('EMP CODE', style: _thStyle)),
+                      DataColumn(label: Text('NAME OF EMPLOYEE', style: _thStyle)),
+                      DataColumn(label: Text('DEPARTMENT', style: _thStyle)),
+                      DataColumn(label: Text('SHIFT IN-TIME', style: _thStyle)),
+                      DataColumn(label: Text('SHIFT OUT-TIME', style: _thStyle)),
+                      DataColumn(label: Text('DURATION', style: _thStyle)),
+                      DataColumn(label: Text('OVERTIME', style: _thStyle)),
+                      DataColumn(label: Text('STATUS', style: _thStyle)),
+                      DataColumn(label: Text('TERMINAL / LOCATION', style: _thStyle)),
+                    ],
               rows: records.asMap().entries.map((entry) {
                 final idx = entry.key + 1;
                 final p = entry.value;
@@ -1021,6 +1025,9 @@ class _LivePunchesScreenState extends State<LivePunchesScreen> {
               }).toList(),
             ),
           ),
+        );
+      },
+    ),
         ],
       ),
     );

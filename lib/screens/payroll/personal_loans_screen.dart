@@ -361,6 +361,21 @@ class _PersonalLoansScreenState extends State<PersonalLoansScreen> {
           ),
           const SizedBox(width: 10),
 
+          // Close / Settle Loan Button
+          ElevatedButton.icon(
+            onPressed: () => _showManageLoanDialog(null),
+            icon: const Icon(Icons.published_with_changes, size: 16),
+            label: const Text('Close / Settle Loan'),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: const Color(0xFF0F766E),
+              foregroundColor: Colors.white,
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+              textStyle: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.bold),
+            ),
+          ),
+          const SizedBox(width: 10),
+
           // Print Document 5 Button
           ElevatedButton.icon(
             onPressed: () {
@@ -482,6 +497,7 @@ class _PersonalLoansScreenState extends State<PersonalLoansScreen> {
                       DataColumn(label: Text('CLOSING BALANCE', style: _thStyle), numeric: true),
                       DataColumn(label: Text('REPAID %', style: _thStyle)),
                       DataColumn(label: Text('STATUS', style: _thStyle)),
+                      DataColumn(label: Text('ACTION', style: _thStyle)),
                     ],
                     rows: [
                       ...records.asMap().entries.map((entry) {
@@ -627,6 +643,23 @@ class _PersonalLoansScreenState extends State<PersonalLoansScreen> {
                                 ),
                               ),
                             ),
+                            DataCell(
+                              ElevatedButton.icon(
+                                onPressed: () => _showManageLoanDialog(l),
+                                icon: const Icon(Icons.edit_note, size: 14),
+                                label: Text(
+                                  isCleared ? 'Closed' : 'Close / Adjust',
+                                  style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold),
+                                ),
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: isCleared ? const Color(0xFF64748B) : const Color(0xFF4338CA),
+                                  foregroundColor: Colors.white,
+                                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
+                                  elevation: 0,
+                                ),
+                              ),
+                            ),
                           ],
                         );
                       }),
@@ -661,6 +694,7 @@ class _PersonalLoansScreenState extends State<PersonalLoansScreen> {
                           ),
                           const DataCell(Text('—', style: TextStyle(color: Color(0xFF94A3B8)))),
                           const DataCell(Text('Verified', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 11, color: Color(0xFF065F46)))),
+                          const DataCell(Text('—', style: TextStyle(color: Color(0xFF94A3B8)))),
                         ],
                       ),
                     ],
@@ -837,6 +871,28 @@ class _PersonalLoansScreenState extends State<PersonalLoansScreen> {
             const SnackBar(
               content: Text('Staff loan updated successfully! Reflected in Staff Loans and Salary Statement deductions.'),
               backgroundColor: Color(0xFF059669),
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  void _showManageLoanDialog(PersonalLoanRecord? preselectedLoan) {
+    showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => _ManageStaffLoanDialog(
+        monthKey: _getMonthKey(_selectedMonth),
+        monthDisplay: _selectedMonth,
+        existingLoans: _loanRecords,
+        preselectedLoan: preselectedLoan,
+        onSuccess: (msg) {
+          _loadData();
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(msg),
+              backgroundColor: const Color(0xFF059669),
             ),
           );
         },
@@ -1346,6 +1402,694 @@ class _AddStaffLoanDialogState extends State<_AddStaffLoanDialog> {
           ],
         ),
       ),
+    );
+  }
+
+  Widget _previewRow(String label, String value, {bool isBold = false, Color? highlightColor}) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 3),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          Text(
+            label,
+            style: TextStyle(
+              fontSize: 12,
+              fontWeight: isBold ? FontWeight.w700 : FontWeight.w500,
+              color: const Color(0xFF475569),
+            ),
+          ),
+          Text(
+            value,
+            style: TextStyle(
+              fontSize: 12.5,
+              fontWeight: isBold ? FontWeight.w900 : FontWeight.w700,
+              color: highlightColor ?? const Color(0xFF0F172A),
+              fontFamily: 'monospace',
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ManageStaffLoanDialog extends StatefulWidget {
+  final String monthKey;
+  final String monthDisplay;
+  final List<PersonalLoanRecord> existingLoans;
+  final PersonalLoanRecord? preselectedLoan;
+  final ValueChanged<String> onSuccess;
+
+  const _ManageStaffLoanDialog({
+    required this.monthKey,
+    required this.monthDisplay,
+    required this.existingLoans,
+    this.preselectedLoan,
+    required this.onSuccess,
+  });
+
+  @override
+  State<_ManageStaffLoanDialog> createState() => _ManageStaffLoanDialogState();
+}
+
+class _ManageStaffLoanDialogState extends State<_ManageStaffLoanDialog> {
+  final ApiService _api = ApiService();
+  final NumberFormat _fmt = NumberFormat('#,##,##0', 'en_IN');
+
+  late String _selectedEmpNo;
+  final TextEditingController _settlementCtrl = TextEditingController();
+  final TextEditingController _newDeductionCtrl = TextEditingController();
+  final TextEditingController _notesCtrl = TextEditingController();
+
+  bool _isFullyClosed = false;
+  bool _submitting = false;
+  String? _errorMessage;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.preselectedLoan != null) {
+      _selectedEmpNo = widget.preselectedLoan!.empNo;
+    } else if (widget.existingLoans.isNotEmpty) {
+      _selectedEmpNo = widget.existingLoans.first.empNo;
+    } else {
+      _selectedEmpNo = '';
+    }
+    _initForSelectedEmployee();
+    _settlementCtrl.addListener(() => setState(() {}));
+    _newDeductionCtrl.addListener(() => setState(() {}));
+  }
+
+  void _initForSelectedEmployee() {
+    final loan = _currentLoan;
+    if (loan != null) {
+      _isFullyClosed = loan.closingBalance <= 0;
+      _settlementCtrl.text = '';
+      _newDeductionCtrl.text = loan.monthlyDeduction.round().toString();
+      _notesCtrl.text = _isFullyClosed ? 'Loan pre-closed and settled' : 'Loan adjustment';
+    }
+  }
+
+  @override
+  void dispose() {
+    _settlementCtrl.dispose();
+    _newDeductionCtrl.dispose();
+    _notesCtrl.dispose();
+    super.dispose();
+  }
+
+  PersonalLoanRecord? get _currentLoan {
+    for (final l in widget.existingLoans) {
+      if (l.empNo == _selectedEmpNo) return l;
+    }
+    return null;
+  }
+
+  double get _currentBalance {
+    final l = _currentLoan;
+    if (l == null) return 0.0;
+    return l.previousBalance > 0 ? l.previousBalance : l.closingBalance;
+  }
+
+  double get _currentDeduction {
+    return _currentLoan?.monthlyDeduction ?? 0.0;
+  }
+
+  double get _settlementInput {
+    return double.tryParse(_settlementCtrl.text.replaceAll(',', '').trim()) ?? 0.0;
+  }
+
+  double get _effectiveSettlement {
+    if (_isFullyClosed) return _currentBalance;
+    return _settlementInput.clamp(0.0, _currentBalance);
+  }
+
+  double get _remainingPrincipal {
+    return max(0.0, _currentBalance - _effectiveSettlement);
+  }
+
+  double get _effectiveNewDeduction {
+    if (_isFullyClosed || _remainingPrincipal <= 0) return 0.0;
+    return double.tryParse(_newDeductionCtrl.text.replaceAll(',', '').trim()) ?? _currentDeduction;
+  }
+
+  double get _resultingClosingBalance {
+    if (_isFullyClosed || _remainingPrincipal <= 0) return 0.0;
+    return max(0.0, _remainingPrincipal - _effectiveNewDeduction);
+  }
+
+  Future<void> _handleSubmit() async {
+    final loan = _currentLoan;
+    if (loan == null) return;
+
+    setState(() {
+      _submitting = true;
+      _errorMessage = null;
+    });
+
+    try {
+      final res = await _api.settleOrAdjustPersonalLoan(
+        empNo: loan.empNo,
+        month: widget.monthKey,
+        settlementAmount: _effectiveSettlement,
+        newMonthlyDeduction: _effectiveNewDeduction,
+        isFullyClosed: _isFullyClosed || _remainingPrincipal <= 0,
+        notes: _notesCtrl.text.trim(),
+      );
+
+      if (mounted) {
+        if (res['success'] == true) {
+          Navigator.of(context).pop();
+          final actionMsg = _isFullyClosed || _remainingPrincipal <= 0
+              ? 'Staff loan for ${loan.employeeName} closed & settled successfully!'
+              : 'Staff loan updated: ₹ ${_fmt.format(_effectiveSettlement)} settled, monthly deduction set to ₹ ${_fmt.format(_effectiveNewDeduction)}.';
+          widget.onSuccess(actionMsg);
+        } else {
+          setState(() {
+            _submitting = false;
+            _errorMessage = res['error']?.toString() ?? 'Failed to update staff loan.';
+          });
+        }
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _submitting = false;
+          _errorMessage = e.toString();
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final loan = _currentLoan;
+
+    return Dialog(
+      backgroundColor: Colors.white,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
+      child: Container(
+        width: 620,
+        constraints: const BoxConstraints(maxHeight: 760),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            // Modal Header
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 18),
+              decoration: const BoxDecoration(
+                color: Color(0xFF0F172A),
+                borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
+              ),
+              child: Row(
+                children: [
+                  Container(
+                    width: 36,
+                    height: 36,
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF0F766E),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: const Icon(Icons.price_check, color: Colors.white, size: 20),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text(
+                          'Close / Settle Staff Loan',
+                          style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 16),
+                        ),
+                        Text(
+                          'Pre-closure, Settlement & Monthly Deduction Adjustments • ${widget.monthDisplay}',
+                          style: const TextStyle(color: Color(0xFF94A3B8), fontSize: 11.5),
+                        ),
+                      ],
+                    ),
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.close, color: Colors.white70, size: 20),
+                    onPressed: () => Navigator.of(context).pop(),
+                  ),
+                ],
+              ),
+            ),
+
+            // Modal Body
+            Flexible(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.all(24),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    // Error Notice
+                    if (_errorMessage != null)
+                      Container(
+                        margin: const EdgeInsets.only(bottom: 16),
+                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFFEF2F2),
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(color: const Color(0xFFFECACA)),
+                        ),
+                        child: Row(
+                          children: [
+                            const Icon(Icons.error_outline, color: Color(0xFFDC2626), size: 18),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                _errorMessage!,
+                                style: const TextStyle(color: Color(0xFF991B1B), fontSize: 12, fontWeight: FontWeight.w600),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+
+                    // Employee Selector / Display
+                    const Text('Staff Member Account', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 12.5, color: Color(0xFF1E293B))),
+                    const SizedBox(height: 6),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 12),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFF8FAFC),
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(color: const Color(0xFFCBD5E1)),
+                      ),
+                      child: DropdownButtonHideUnderline(
+                        child: DropdownButton<String>(
+                          isExpanded: true,
+                          value: _selectedEmpNo.isNotEmpty ? _selectedEmpNo : null,
+                          items: widget.existingLoans.map((l) {
+                            return DropdownMenuItem<String>(
+                              value: l.empNo,
+                              child: Row(
+                                children: [
+                                  CircleAvatar(
+                                    radius: 12,
+                                    backgroundColor: const Color(0xFF4338CA),
+                                    child: Text(
+                                      l.employeeName.isNotEmpty ? l.employeeName[0] : 'E',
+                                      style: const TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.bold),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 10),
+                                  Text(
+                                    '${l.empNo}  •  ${l.employeeName}',
+                                    style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13, color: Color(0xFF0F172A)),
+                                  ),
+                                  const Spacer(),
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                                    decoration: BoxDecoration(
+                                      color: const Color(0xFFEEF2FF),
+                                      borderRadius: BorderRadius.circular(4),
+                                    ),
+                                    child: Text(
+                                      l.department,
+                                      style: const TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: Color(0xFF4338CA)),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            );
+                          }).toList(),
+                          onChanged: (val) {
+                            if (val != null && val != _selectedEmpNo) {
+                              setState(() {
+                                _selectedEmpNo = val;
+                                _initForSelectedEmployee();
+                              });
+                            }
+                          },
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+
+                    // Current Loan Status Snapshot
+                    if (loan != null)
+                      Container(
+                        padding: const EdgeInsets.all(14),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFF1F5F9),
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(color: const Color(0xFFCBD5E1)),
+                        ),
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceAround,
+                          children: [
+                            _miniKpi('TOTAL SANCTIONED', '₹ ${_fmt.format(loan.loanSanctioned)}', const Color(0xFF334155)),
+                            _miniKpi('CURRENT BALANCE', '₹ ${_fmt.format(_currentBalance)}', const Color(0xFF4338CA)),
+                            _miniKpi('CURRENT DEDUCTION', '₹ ${_fmt.format(loan.monthlyDeduction)}', const Color(0xFFD97706)),
+                            _miniKpi('STATUS', loan.status, loan.closingBalance <= 0 ? const Color(0xFF059669) : const Color(0xFF2563EB)),
+                          ],
+                        ),
+                      ),
+                    const SizedBox(height: 18),
+
+                    // OPTION 1: PRE-CLOSE / PAY OFF LOAN (SETTLEMENT)
+                    Container(
+                      padding: const EdgeInsets.all(16),
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: const Color(0xFFCBD5E1)),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              const Icon(Icons.check_circle_outline, size: 18, color: Color(0xFF059669)),
+                              const SizedBox(width: 8),
+                              const Text(
+                                'Option 1: Close / Pre-Close Loan (Lumpsum Repayment)',
+                                style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13, color: Color(0xFF0F172A)),
+                              ),
+                              const Spacer(),
+                              Switch(
+                                value: _isFullyClosed,
+                                activeThumbColor: const Color(0xFF059669),
+                                onChanged: (val) {
+                                  setState(() {
+                                    _isFullyClosed = val;
+                                    if (val) {
+                                      _settlementCtrl.text = _currentBalance.round().toString();
+                                      _newDeductionCtrl.text = '0';
+                                      _notesCtrl.text = 'Full loan pre-closure and settlement';
+                                    } else {
+                                      _settlementCtrl.text = '';
+                                      _newDeductionCtrl.text = (loan?.monthlyDeduction ?? 1000).round().toString();
+                                    }
+                                  });
+                                },
+                              ),
+                              const Text('Close in Full', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Color(0xFF065F46))),
+                            ],
+                          ),
+                          const Divider(height: 16),
+                          Row(
+                            crossAxisAlignment: CrossAxisAlignment.center,
+                            children: [
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    const Text('Repayment / Closing Amount (₹)', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Color(0xFF475569))),
+                                    const SizedBox(height: 6),
+                                    TextField(
+                                      controller: _settlementCtrl,
+                                      enabled: !_isFullyClosed,
+                                      keyboardType: const TextInputType.numberWithOptions(decimal: false),
+                                      decoration: InputDecoration(
+                                        hintText: _isFullyClosed ? '₹ ${_fmt.format(_currentBalance)} (Paid in Full)' : 'e.g. ${_currentBalance.round()}',
+                                        prefixText: '₹ ',
+                                        prefixStyle: const TextStyle(fontWeight: FontWeight.bold, color: Color(0xFF0F172A)),
+                                        filled: true,
+                                        fillColor: _isFullyClosed ? const Color(0xFFF1F5F9) : Colors.white,
+                                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(8), borderSide: const BorderSide(color: Color(0xFFCBD5E1))),
+                                        contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              const SizedBox(width: 12),
+                              Padding(
+                                padding: const EdgeInsets.only(top: 22),
+                                child: OutlinedButton.icon(
+                                  onPressed: () {
+                                    setState(() {
+                                      _isFullyClosed = true;
+                                      _settlementCtrl.text = _currentBalance.round().toString();
+                                      _newDeductionCtrl.text = '0';
+                                      _notesCtrl.text = 'Full loan pre-closure and settlement';
+                                    });
+                                  },
+                                  icon: const Icon(Icons.verified, size: 14, color: Color(0xFF059669)),
+                                  label: Text('Pay Full ₹ ${_fmt.format(_currentBalance)}', style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Color(0xFF065F46))),
+                                  style: OutlinedButton.styleFrom(
+                                    side: const BorderSide(color: Color(0xFF059669)),
+                                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+                                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 8),
+                          Row(
+                            children: [
+                              const Icon(Icons.info_outline, size: 14, color: Color(0xFF64748B)),
+                              const SizedBox(width: 6),
+                              Text(
+                                'Remaining Principal after payment: ₹ ${_fmt.format(_remainingPrincipal)}',
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: _remainingPrincipal <= 0 ? const Color(0xFF059669) : const Color(0xFF1E293B),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+
+                    // OPTION 2: CHANGE / INCREASE MONTHLY DEDUCTION
+                    Container(
+                      padding: const EdgeInsets.all(16),
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: const Color(0xFFCBD5E1)),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Row(
+                            children: [
+                              Icon(Icons.tune, size: 18, color: Color(0xFF4338CA)),
+                              SizedBox(width: 8),
+                              Text(
+                                'Option 2: Change / Increase Monthly Deduction',
+                                style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13, color: Color(0xFF0F172A)),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 4),
+                          const Text(
+                            'Staff can increase monthly deduction to clear loan faster, or change it post pre-closure.',
+                            style: TextStyle(fontSize: 11.5, color: Color(0xFF64748B)),
+                          ),
+                          const Divider(height: 16),
+                          Row(
+                            children: [
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    const Text('Monthly Salary Deduction (₹) *', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Color(0xFF475569))),
+                                    const SizedBox(height: 6),
+                                    TextField(
+                                      controller: _newDeductionCtrl,
+                                      enabled: !_isFullyClosed && _remainingPrincipal > 0,
+                                      keyboardType: const TextInputType.numberWithOptions(decimal: false),
+                                      decoration: InputDecoration(
+                                        hintText: _isFullyClosed ? '₹ 0 (Loan Closed)' : 'e.g. ${_currentDeduction.round()}',
+                                        prefixText: '₹ ',
+                                        prefixStyle: const TextStyle(fontWeight: FontWeight.bold, color: Color(0xFF0F172A)),
+                                        filled: true,
+                                        fillColor: (_isFullyClosed || _remainingPrincipal <= 0) ? const Color(0xFFF1F5F9) : Colors.white,
+                                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(8), borderSide: const BorderSide(color: Color(0xFFCBD5E1))),
+                                        contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
+                          if (!_isFullyClosed && _remainingPrincipal > 0) ...[
+                            const SizedBox(height: 10),
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 6,
+                              children: [
+                                _quickChip('Keep (₹ ${_fmt.format(_currentDeduction)})', _currentDeduction.round().toString()),
+                                _quickChip('+ ₹ 500', (_currentDeduction + 500).round().toString()),
+                                _quickChip('+ ₹ 1,000', (_currentDeduction + 1000).round().toString()),
+                                _quickChip('Double (₹ ${_fmt.format(_currentDeduction * 2)})', (_currentDeduction * 2).round().toString()),
+                                _quickChip('Zero (₹ 0)', '0'),
+                              ],
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+
+                    // Remarks / Notes
+                    const Text('Reason / Remarks', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 12.5, color: Color(0xFF1E293B))),
+                    const SizedBox(height: 6),
+                    TextField(
+                      controller: _notesCtrl,
+                      decoration: InputDecoration(
+                        hintText: 'e.g. Pre-closure lumpsum paid via cash/cheque / Increased monthly deduction',
+                        filled: true,
+                        fillColor: const Color(0xFFF8FAFC),
+                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(8), borderSide: const BorderSide(color: Color(0xFFCBD5E1))),
+                        contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                      ),
+                    ),
+                    const SizedBox(height: 18),
+
+                    // LIVE REAL-TIME LEDGER & STATEMENT PREVIEW
+                    Container(
+                      padding: const EdgeInsets.all(16),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFF8FAFC),
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: const Color(0xFFE2E8F0)),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          const Row(
+                            children: [
+                              Icon(Icons.calculate_outlined, size: 16, color: Color(0xFF0F766E)),
+                              SizedBox(width: 6),
+                              Text('LIVE SETTLEMENT AUDIT BREAKDOWN', style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w800, color: Color(0xFF0F766E), letterSpacing: 0.5)),
+                            ],
+                          ),
+                          const Divider(height: 16, color: Color(0xFFE2E8F0)),
+                          _previewRow('Current Starting Balance:', '₹ ${_fmt.format(_currentBalance)}'),
+                          _previewRow('- Pre-Closure / Settle Payment:', '₹ ${_fmt.format(_effectiveSettlement)}', highlightColor: const Color(0xFF059669)),
+                          _previewRow('= Remaining Principal Balance:', '₹ ${_fmt.format(_remainingPrincipal)}', isBold: true),
+                          _previewRow('- Monthly Salary Deduction:', '₹ ${_fmt.format(_effectiveNewDeduction)}', highlightColor: const Color(0xFFD97706)),
+                          const Divider(height: 12, color: Color(0xFFE2E8F0)),
+                          _previewRow(
+                            'Resulting Closing Balance:',
+                            '₹ ${_fmt.format(_resultingClosingBalance)}',
+                            isBold: true,
+                            highlightColor: _resultingClosingBalance <= 0 ? const Color(0xFF059669) : const Color(0xFF6D28D9),
+                          ),
+                          _previewRow(
+                            'New Loan Status:',
+                            _resultingClosingBalance <= 0 || _isFullyClosed ? 'CLOSED / SETTLED' : 'ACTIVE',
+                            isBold: true,
+                            highlightColor: _resultingClosingBalance <= 0 || _isFullyClosed ? const Color(0xFF059669) : const Color(0xFF2563EB),
+                          ),
+                          const SizedBox(height: 8),
+                          Container(
+                            padding: const EdgeInsets.all(10),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFECFDF5),
+                              borderRadius: BorderRadius.circular(6),
+                              border: Border.all(color: const Color(0xFFA7F3D0)),
+                            ),
+                            child: Row(
+                              children: [
+                                const Icon(Icons.sync_alt, size: 16, color: Color(0xFF059669)),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Text(
+                                    'Salary Statement for ${widget.monthDisplay} will automatically sync loan deduction to ₹ ${_fmt.format(_effectiveNewDeduction)}.',
+                                    style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: Color(0xFF065F46)),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+
+            // Modal Footer Actions
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
+              decoration: BoxDecoration(
+                border: Border(top: BorderSide(color: Colors.grey.shade200)),
+                color: const Color(0xFFF8FAFC),
+                borderRadius: const BorderRadius.vertical(bottom: Radius.circular(16)),
+              ),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.end,
+                children: [
+                  OutlinedButton(
+                    onPressed: _submitting ? null : () => Navigator.of(context).pop(),
+                    style: OutlinedButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                    ),
+                    child: const Text('Cancel', style: TextStyle(color: Color(0xFF64748B), fontWeight: FontWeight.bold)),
+                  ),
+                  const SizedBox(width: 12),
+                  ElevatedButton.icon(
+                    onPressed: _submitting ? null : _handleSubmit,
+                    icon: _submitting
+                        ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                        : Icon(_isFullyClosed || _resultingClosingBalance <= 0 ? Icons.check_circle : Icons.save, size: 16),
+                    label: Text(_submitting
+                        ? 'Updating...'
+                        : (_isFullyClosed || _resultingClosingBalance <= 0 ? 'Close & Settle Loan' : 'Update & Settle Loan')),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: _isFullyClosed || _resultingClosingBalance <= 0 ? const Color(0xFF059669) : const Color(0xFF0F766E),
+                      foregroundColor: Colors.white,
+                      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                      textStyle: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _quickChip(String label, String value) {
+    return InkWell(
+      onTap: () {
+        setState(() {
+          _newDeductionCtrl.text = value;
+        });
+      },
+      borderRadius: BorderRadius.circular(6),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+        decoration: BoxDecoration(
+          color: const Color(0xFFEEF2FF),
+          borderRadius: BorderRadius.circular(6),
+          border: Border.all(color: const Color(0xFFC7D2FE)),
+        ),
+        child: Text(
+          label,
+          style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Color(0xFF4338CA)),
+        ),
+      ),
+    );
+  }
+
+  Widget _miniKpi(String label, String value, Color color) {
+    return Column(
+      children: [
+        Text(label, style: const TextStyle(fontSize: 9.5, fontWeight: FontWeight.w700, color: Color(0xFF64748B))),
+        const SizedBox(height: 2),
+        Text(value, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w900, color: color, fontFamily: 'monospace')),
+      ],
     );
   }
 

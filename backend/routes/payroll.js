@@ -675,6 +675,82 @@ router.post('/loans', async (req, res) => {
   }
 });
 
+// POST /api/payroll/loans/settle (Settle, pre-close, or adjust monthly deduction for staff personal loan)
+router.post('/loans/settle', async (req, res) => {
+  try {
+    const {
+      empNo,
+      month = '2026-11',
+      settlementAmount = 0,
+      newMonthlyDeduction,
+      isFullyClosed = false,
+      notes = 'Loan settlement / deduction adjustment'
+    } = req.body;
+
+    if (!empNo) {
+      return res.status(400).json({ success: false, error: 'empNo is required' });
+    }
+
+    await ensureSeedData(month);
+
+    // Ensure baseline loans exist in DB for this month
+    const count = await PersonalLoan.countDocuments({ month });
+    if (count === 0) {
+      const generated = getLoansForMonth(month);
+      const docs = generated.map(g => ({ ...g, month }));
+      try { await PersonalLoan.insertMany(docs); } catch (_) {}
+    }
+
+    let loan = await PersonalLoan.findOne({ empNo, month });
+    if (!loan) {
+      return res.status(404).json({ success: false, error: `No active loan record found for employee ${empNo} in ${month}` });
+    }
+
+    const settleAmt = Math.max(0, Math.round(Number(settlementAmount || 0)));
+
+    if (settleAmt > 0) {
+      // Reduce previous balance by settlement amount
+      loan.previousBalance = Math.max(0, loan.previousBalance - settleAmt);
+    }
+
+    if (isFullyClosed || loan.previousBalance === 0) {
+      loan.previousBalance = 0;
+      loan.monthlyDeduction = 0;
+      loan.closingBalance = 0;
+      loan.status = 'Closed';
+    } else {
+      if (newMonthlyDeduction !== undefined && newMonthlyDeduction !== null) {
+        loan.monthlyDeduction = Math.max(0, Math.round(Number(newMonthlyDeduction)));
+      }
+      loan.closingBalance = Math.max(0, loan.previousBalance - loan.monthlyDeduction);
+      loan.status = loan.closingBalance > 0 ? 'Active' : 'Closed';
+    }
+
+    if (notes) loan.notes = notes;
+    await loan.save();
+
+    // Reflect in Salary Statement (Payroll document)
+    let payroll = await Payroll.findOne({ empNo, month });
+    if (payroll) {
+      payroll.deductions = payroll.deductions || {};
+      payroll.deductions.loanDeduction = loan.monthlyDeduction;
+      const d = payroll.deductions;
+      d.totalDeductions = (d.pf || 0) + (d.esi || 0) + (d.professionalTax || 0) + (d.tds || 0) + (d.lopAmount || 0) + (d.loanDeduction || 0) + (d.canteenDeduction || 0) + (d.otherDeductions || 0);
+      payroll.netSalary = Math.max(0, (payroll.earnings?.grossSalary || 0) - d.totalDeductions);
+      await payroll.save();
+    }
+
+    res.json({
+      success: true,
+      message: `Staff loan ${isFullyClosed || loan.closingBalance === 0 ? 'closed and settled' : 'updated'} successfully for ${loan.employeeName}`,
+      loan,
+    });
+  } catch (err) {
+    console.error('Error settling staff loan:', err);
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
 // 6. GET /api/payroll/summary?month=2026-11 (Executive KPI metrics)
 router.get('/summary', async (req, res) => {
   try {
